@@ -1,0 +1,24 @@
+services:
+  web:
+    environment:
+      ENABLE_P2P: "false"
+  prosody:
+    environment:
+      XMPP_MUC_CONFIGURATION: >-
+        streamapi_webhook_url = "http://172.29.187.12:19080/webhooks/jitsi",
+        streamapi_secret = "${STREAMAPI_SECRET}",
+        streamapi_focus_url = "http://172.29.187.11:8888/streamapi/permissions",
+        streamapi_focus_jid = "focus@auth.meet.jitsi"
+  jicofo:
+    environment:
+      JICOFO_ENABLE_REST: "1"
+      STREAMAPI_CONTROL_SECRET: ${STREAMAPI_SECRET}
+    ports: !reset []
+    volumes:
+      - ${JITSI_FOCUS_DIST:-${LAB}/distribution/focus}:/usr/share/jicofo:ro
+    networks:
+      meet.jitsi:
+        ipv4_address: 172.29.187.11
+  jvb:
+    volumes:
+      - ${JITSI_BRIDGE_DIST:-${LAB}/distribution/bridge}:/usr/share/jitsi-videobridge:ro

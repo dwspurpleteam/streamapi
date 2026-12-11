@@ -12,7 +12,7 @@ import (
 func (a *app) newHTTPServer(c httpConfig) *http.Server {
 	mux := http.NewServeMux()
 
-	mux.Handle("POST /webhooks/livekit", a.webhook)
+	mux.Handle("POST "+a.webhookPath, a.webhook)
 
 	mux.HandleFunc("GET /live", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

@@ -36,4 +36,8 @@ flowchart LR
 
 События с другими именами streamapi отправляет участникам через LiveKit с темой `plugin.event.v1`. JSON содержит `activationId`, `callId`, `name`, `data`. Успешный ответ подтверждает отправку в LiveKit, но не обработку события в интерфейсе. Отключённый участник событие не получит. Для доставки в iframe нужно подключить реальные активации в Meet.
 
-Метод доступен во внутренней сети без токена. Streamapi пока не проверяет активацию и права плагина на действие.
+Для отправки действия требуется metadata `authorization: Bearer <activation_secret>`. StreamAPI проверяет разрешение на действие через RoutesService Plugin Manager.
+
+## Jitsi
+
+Параметр `platform: jitsi` включает источник JVB/WebRTC, webhook Prosody и доставку действий через основную MUC. Без параметра используется LiveKit. Оба режима проверяют разрешения через RoutesService Plugin Manager. [Запуск стенда, gRPC-проверки и ограничения Jitsi](build/jitsi/README.md).
