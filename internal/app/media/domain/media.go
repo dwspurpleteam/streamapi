@@ -34,19 +34,20 @@ func (s Selection) Matches(t Track) bool {
 	return (s.Participant == "" || s.Participant == t.Participant) &&
 		(s.Track == "" || s.Track == t.ID) &&
 		(s.Kinds == 0 || s.Kinds&(1<<t.Kind) != 0) &&
-		(s.Sources == 0 || s.Sources&(1<<t.Source) != 0)
+		(s.Sources == 0 || (s.Sources&(1<<t.Source) != 0 && s.Sources&t.RequiredSources == t.RequiredSources))
 }
 
 type Track struct {
-	Handle      uint32
-	ID          string
-	Participant string
-	Kind        MediaKind
-	Source      uint8
-	MIME        string
-	ClockRate   uint32
-	Channels    uint32
-	FMTP        string
+	RequiredSources uint8 // Jitsi can mix the microphone and shared audio into one RTP stream.
+	Handle          uint32
+	ID              string
+	Participant     string
+	Kind            MediaKind
+	Source          uint8
+	MIME            string
+	ClockRate       uint32
+	Channels        uint32
+	FMTP            string
 }
 
 type Frame struct {

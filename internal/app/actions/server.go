@@ -128,20 +128,30 @@ func (s *Server) removeParticipant(ctx context.Context, room, identity string) e
 	return nil
 }
 
-func (s *Server) updatePermissions(ctx context.Context, room, identity, data string) error {
-	var patch struct {
-		CanPublish        *bool `json:"canPublish"`
-		CanSubscribe      *bool `json:"canSubscribe"`
-		CanPublishData    *bool `json:"canPublishData"`
-		CanUpdateMetadata *bool `json:"canUpdateMetadata"`
-	}
+type permissionsPatch struct {
+	CanPublish        *bool `json:"canPublish,omitempty"`
+	CanSubscribe      *bool `json:"canSubscribe,omitempty"`
+	CanPublishData    *bool `json:"canPublishData,omitempty"`
+	CanUpdateMetadata *bool `json:"canUpdateMetadata,omitempty"`
+}
 
+func parsePermissionsPatch(data string) (permissionsPatch, error) {
+	var patch permissionsPatch
 	decoder := json.NewDecoder(strings.NewReader(data))
 	decoder.DisallowUnknownFields()
 
 	if len(data) > maxEventBytes || decoder.Decode(&patch) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
 		(patch.CanPublish == nil && patch.CanSubscribe == nil && patch.CanPublishData == nil && patch.CanUpdateMetadata == nil) {
-		return status.Error(codes.InvalidArgument, "invalid participant permissions")
+		return permissionsPatch{}, status.Error(codes.InvalidArgument, "invalid participant permissions")
+	}
+
+	return patch, nil
+}
+
+func (s *Server) updatePermissions(ctx context.Context, room, identity, data string) error {
+	patch, err := parsePermissionsPatch(data)
+	if err != nil {
+		return err
 	}
 
 	participant, err := s.rooms.GetParticipant(ctx, &livekit.RoomParticipantIdentity{Room: room, Identity: identity})
