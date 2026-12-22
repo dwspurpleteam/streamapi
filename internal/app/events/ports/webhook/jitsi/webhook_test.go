@@ -29,3 +29,19 @@ func TestSignedEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestJitsiParticipantLifecycle(t *testing.T) {
+	for _, kind := range []string{"participant.reconnecting", "participant.reconnected", "participant.kicked", "participant.left"} {
+		t.Run(kind, func(t *testing.T) {
+			body := `{"ID":"delivery","Type":"` + kind + `","CallID":"one","Room":"demo","Participant":"alice","OccurredAt":"2026-12-10T12:00:00Z"}`
+			mac := hmac.New(sha256.New, []byte("secret"))
+			mac.Write([]byte(body))
+			r := httptest.NewRequest("POST", "/webhooks/jitsi", strings.NewReader(body))
+			r.Header.Set("X-Streamapi-Signature", hex.EncodeToString(mac.Sum(nil)))
+			event, err := (Verifier{"secret"}).Verify(r)
+			if err != nil || !event.Valid() || event.Type != kind || event.Participant != "alice" || event.CallID != "one" {
+				t.Fatal(event, err)
+			}
+		})
+	}
+}

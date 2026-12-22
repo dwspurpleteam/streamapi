@@ -13,7 +13,11 @@ import (
 	"github.com/dwspurpleteam/streamapi/internal/app/events/ports/webhook"
 )
 
-var Types = []string{"call.started", "call.ended", "participant.joined", "participant.left", "track.published", "track.unpublished"}
+var Types = []string{
+	"call.started", "call.ended", "participant.joined", "participant.left",
+	"participant.reconnecting", "participant.reconnected", "participant.kicked",
+	"track.published", "track.unpublished",
+}
 
 type Verifier struct{ Secret string }
 
