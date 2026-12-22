@@ -29,7 +29,11 @@ import (
 	pb "github.com/dwspurpleteam/streamapi/internal/pkg/gen/streamapi/v1"
 )
 
-var errPluginManagerConfig = errors.New("plugin manager address and timeout are required")
+var (
+	errUnknownPlatform     = errors.New("unknown platform")
+	errJitsiConfig         = errors.New("invalid Jitsi configuration")
+	errPluginManagerConfig = errors.New("plugin manager address and timeout are required")
+)
 
 type app struct {
 	media         *media.Manager
@@ -57,29 +61,34 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 
 	permissionClient := permissions.New(routes.NewRoutesServiceClient(conn), c.PluginManager.Timeout)
 
-	var source media.Source
-	var verifier webhookport.Verifier
-	var eventTypes []string
-	var path string
-	var callActions pb.ActionServiceServer
+	var (
+		source      media.Source
+		verifier    webhookport.Verifier
+		eventTypes  []string
+		path        string
+		callActions pb.ActionServiceServer
+	)
+
 	switch c.Platform {
 	case "", "livekit":
 		source = livekitadapter.New(c.sourceConfig(), logger)
+
 		verifier = webhooklivekit.NewVerifier(c.LiveKit.APIKey, c.LiveKit.APISecret, c.LiveKit.EventSource, c.LiveKit.EventTypes)
 		for _, value := range c.LiveKit.EventTypes {
 			eventTypes = append(eventTypes, value)
 		}
+
 		path = "/webhooks/livekit"
 		callActions = actions.New(lksdk.NewRoomServiceClient(c.LiveKit.URL, c.LiveKit.APIKey, c.LiveKit.APISecret), permissionClient)
 	case "jitsi":
 		j := c.Jitsi
-		actionURL, urlErr := url.Parse(j.ActionURL)
-		if j.Host == "" || len(j.Secret) < 32 || urlErr != nil || actionURL.Host == "" ||
-			(actionURL.Scheme != "http" && actionURL.Scheme != "https") ||
-			actionURL.RawQuery != "" || actionURL.Fragment != "" || !strings.HasSuffix(j.ActionURL, "/actions") || j.ConnectTimeout <= 0 || j.MaxTracks <= 0 || j.MaxPacketBytes < 12 {
+
+		if !j.valid() {
 			conn.Close()
-			return nil, errors.New("invalid Jitsi configuration")
+
+			return nil, errJitsiConfig
 		}
+
 		source = jitsimedia.Source{
 			Host: j.Host, Timeout: j.ConnectTimeout, MaxTracks: j.MaxTracks, MaxPacketBytes: j.MaxPacketBytes,
 			Secret: j.Secret, RoomURL: strings.TrimSuffix(j.ActionURL, "/actions") + "/room",
@@ -91,8 +100,10 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 		callActions = actions.NewJitsi(j.ActionURL, j.Secret, j.Host, permissionClient)
 	default:
 		conn.Close()
-		return nil, fmt.Errorf("unknown platform %q", c.Platform)
+
+		return nil, fmt.Errorf("%w %q", errUnknownPlatform, c.Platform)
 	}
+
 	manager := media.New(c.mediaConfig(), source)
 
 	publisher, err := natsadapter.New(c.publisherConfig())
@@ -235,4 +246,13 @@ func (c *config) publisherConfig() natsadapter.Config {
 		Timeout:         c.NATS.Timeout,
 		ReconnectWait:   c.NATS.ReconnectWait,
 	}
+}
+
+func (j jitsiConfig) valid() bool {
+	actionURL, urlErr := url.Parse(j.ActionURL)
+
+	return j.Host != "" && len(j.Secret) >= 32 && urlErr == nil && actionURL.Host != "" &&
+		(actionURL.Scheme == "http" || actionURL.Scheme == "https") &&
+		actionURL.RawQuery == "" && actionURL.Fragment == "" && strings.HasSuffix(j.ActionURL, "/actions") &&
+		j.ConnectTimeout > 0 && j.MaxTracks > 0 && j.MaxPacketBytes >= 12
 }

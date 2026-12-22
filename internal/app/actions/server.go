@@ -137,6 +137,7 @@ type permissionsPatch struct {
 
 func parsePermissionsPatch(data string) (permissionsPatch, error) {
 	var patch permissionsPatch
+
 	decoder := json.NewDecoder(strings.NewReader(data))
 	decoder.DisallowUnknownFields()
 

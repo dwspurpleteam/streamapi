@@ -185,7 +185,7 @@ github.com/petermattis/goid
 # github.com/pion/datachannel v1.6.2
 ## explicit; go 1.24.0
 github.com/pion/datachannel
-# github.com/pion/dtls/v3 v3.1.8
+# github.com/pion/dtls/v3 v3.1.16
 ## explicit; go 1.24.0
 github.com/pion/dtls/v3
 github.com/pion/dtls/v3/internal/ciphersuite
@@ -265,13 +265,17 @@ github.com/pion/stun/v3/internal/hmac
 ## explicit; go 1.24.0
 github.com/pion/transport/v4
 github.com/pion/transport/v4/deadline
-github.com/pion/transport/v4/netctx
 github.com/pion/transport/v4/packetio
 github.com/pion/transport/v4/replaydetector
 github.com/pion/transport/v4/reuseport
 github.com/pion/transport/v4/stdnet
 github.com/pion/transport/v4/utils/xor
 github.com/pion/transport/v4/vnet
+# github.com/pion/transport/v5 v5.0.0
+## explicit; go 1.24.0
+github.com/pion/transport/v5/deadline
+github.com/pion/transport/v5/netctx
+github.com/pion/transport/v5/replaydetector
 # github.com/pion/turn/v5 v5.0.13
 ## explicit; go 1.24.0
 github.com/pion/turn/v5
