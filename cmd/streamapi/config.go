@@ -8,7 +8,18 @@ import (
 	configfile "github.com/dwspurpleteam/streamapi/pkg/config"
 )
 
+type jitsiConfig struct {
+	Host           string        `yaml:"host"`
+	Secret         string        `yaml:"secret"`
+	ActionURL      string        `yaml:"action_url"`
+	ConnectTimeout time.Duration `yaml:"connect_timeout"`
+	MaxTracks      int           `yaml:"max_tracks"`
+	MaxPacketBytes int           `yaml:"max_packet_bytes"`
+}
+
 type config struct {
+	Platform        string              `yaml:"platform"`
+	Jitsi           jitsiConfig         `yaml:"jitsi"`
 	Name            string              `yaml:"name"`
 	GRPC            grpcConfig          `yaml:"grpc"`
 	HTTP            httpConfig          `yaml:"http"`

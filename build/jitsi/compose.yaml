@@ -1,0 +1,58 @@
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:8443:8443"
+    networks:
+      meet.jitsi:
+        aliases: [meet.localhost]
+  jvb:
+    environment:
+      JVB_ADVERTISE_IPS: 127.0.0.1,172.29.187.10
+    networks:
+      meet.jitsi:
+        ipv4_address: 172.29.187.10
+    ports: !override
+      - "127.0.0.1:10000:10000/udp"
+  prosody:
+    environment:
+      XMPP_MUC_MODULES: streamapi_events
+      XMPP_MUC_CONFIGURATION: 'streamapi_webhook_url = "http://172.29.187.12:19080/webhooks/jitsi",streamapi_secret = "${STREAMAPI_SECRET}"'
+    networks:
+      meet.jitsi:
+        aliases: [xmpp.meet.jitsi, muc.meet.jitsi]
+  nats:
+    networks: [meet.jitsi]
+  fixture:
+    image: alpine:3.24.1
+    entrypoint: ["/routes-fixture"]
+    environment:
+      FIXTURE_SECRET: ${FIXTURE_SECRET}
+    volumes:
+      - ${LAB}/routes-fixture:/routes-fixture:ro
+      - ${LAB}/fixture:/fixture:ro
+    networks: [meet.jitsi]
+  streamapi:
+    image: alpine:3.24.1
+    entrypoint: ["/streamapi", "-config", "/local.yaml"]
+    volumes:
+      - ${LAB}/streamapi:/streamapi:ro
+      - ${LAB}/local.yaml:/local.yaml:ro
+      - ${CONFIG}/web/keys/cert.crt:/lab-ca.pem:ro
+    environment:
+      SSL_CERT_FILE: /lab-ca.pem
+    depends_on:
+      nats:
+        condition: service_healthy
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "127.0.0.1:19090:19090"
+      - "127.0.0.1:19080:19080"
+    networks:
+      meet.jitsi:
+        ipv4_address: 172.29.187.12
+networks:
+  meet.jitsi:
+    ipam:
+      config:
+        - subnet: 172.29.187.0/24

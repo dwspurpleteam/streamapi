@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"google.golang.org/grpc"
@@ -15,8 +17,10 @@ import (
 	natsadapter "github.com/dwspurpleteam/streamapi/internal/app/events/adapters/nats"
 	eventsgrpc "github.com/dwspurpleteam/streamapi/internal/app/events/ports/grpc"
 	webhookport "github.com/dwspurpleteam/streamapi/internal/app/events/ports/webhook"
+	webhookjitsi "github.com/dwspurpleteam/streamapi/internal/app/events/ports/webhook/jitsi"
 	webhooklivekit "github.com/dwspurpleteam/streamapi/internal/app/events/ports/webhook/livekit"
 	events "github.com/dwspurpleteam/streamapi/internal/app/events/service"
+	jitsimedia "github.com/dwspurpleteam/streamapi/internal/app/media/adapters/jitsi"
 	livekitadapter "github.com/dwspurpleteam/streamapi/internal/app/media/adapters/livekit"
 	mediagrpc "github.com/dwspurpleteam/streamapi/internal/app/media/ports/grpc"
 	media "github.com/dwspurpleteam/streamapi/internal/app/media/service"
@@ -25,7 +29,11 @@ import (
 	pb "github.com/dwspurpleteam/streamapi/internal/pkg/gen/streamapi/v1"
 )
 
-var errPluginManagerConfig = errors.New("plugin manager address and timeout are required")
+var (
+	errUnknownPlatform     = errors.New("unknown platform")
+	errJitsiConfig         = errors.New("invalid Jitsi configuration")
+	errPluginManagerConfig = errors.New("plugin manager address and timeout are required")
+)
 
 type app struct {
 	media         *media.Manager
@@ -33,6 +41,7 @@ type app struct {
 	events        *events.Receiver
 	dispatcher    *events.Dispatcher
 	eventStreams  *eventsgrpc.Server
+	webhookPath   string
 	webhook       *webhookport.Handler
 	streams       *mediagrpc.Server
 	grpc          *grpc.Server
@@ -52,12 +61,49 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 
 	permissionClient := permissions.New(routes.NewRoutesServiceClient(conn), c.PluginManager.Timeout)
 
-	var eventTypes []string
-	for _, value := range c.LiveKit.EventTypes {
-		eventTypes = append(eventTypes, value)
+	var (
+		source      media.Source
+		verifier    webhookport.Verifier
+		eventTypes  []string
+		path        string
+		callActions pb.ActionServiceServer
+	)
+
+	switch c.Platform {
+	case "", "livekit":
+		source = livekitadapter.New(c.sourceConfig(), logger)
+
+		verifier = webhooklivekit.NewVerifier(c.LiveKit.APIKey, c.LiveKit.APISecret, c.LiveKit.EventSource, c.LiveKit.EventTypes)
+		for _, value := range c.LiveKit.EventTypes {
+			eventTypes = append(eventTypes, value)
+		}
+
+		path = "/webhooks/livekit"
+		callActions = actions.New(lksdk.NewRoomServiceClient(c.LiveKit.URL, c.LiveKit.APIKey, c.LiveKit.APISecret), permissionClient)
+	case "jitsi":
+		j := c.Jitsi
+
+		if !j.valid() {
+			conn.Close()
+
+			return nil, errJitsiConfig
+		}
+
+		source = jitsimedia.Source{
+			Host: j.Host, Timeout: j.ConnectTimeout, MaxTracks: j.MaxTracks, MaxPacketBytes: j.MaxPacketBytes,
+			Secret: j.Secret, RoomURL: strings.TrimSuffix(j.ActionURL, "/actions") + "/room",
+			HTTP: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		}
+		verifier = webhookjitsi.Verifier{Secret: j.Secret}
+		eventTypes = webhookjitsi.Types
+		path = "/webhooks/jitsi"
+		callActions = actions.NewJitsi(j.ActionURL, j.Secret, j.Host, permissionClient)
+	default:
+		conn.Close()
+
+		return nil, fmt.Errorf("%w %q", errUnknownPlatform, c.Platform)
 	}
 
-	source := livekitadapter.New(c.sourceConfig(), logger)
 	manager := media.New(c.mediaConfig(), source)
 
 	publisher, err := natsadapter.New(c.publisherConfig())
@@ -68,12 +114,6 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 	}
 
 	receiver := events.New(publisher, c.Events.PublishTimeout)
-	verifier := webhooklivekit.NewVerifier(
-		c.LiveKit.APIKey,
-		c.LiveKit.APISecret,
-		c.LiveKit.EventSource,
-		c.LiveKit.EventTypes,
-	)
 	hook := webhookport.New(
 		verifier,
 		receiver,
@@ -107,7 +147,8 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 			permissionClient,
 			eventTypes,
 		),
-		webhook: hook,
+		webhookPath: path,
+		webhook:     hook,
 		streams: mediagrpc.New(
 			manager,
 			c.GRPC.SendTimeout,
@@ -117,17 +158,13 @@ func newApp(c *config, logger *slog.Logger) (*app, error) {
 		),
 	}
 
-	callActions := actions.New(
-		lksdk.NewRoomServiceClient(c.LiveKit.URL, c.LiveKit.APIKey, c.LiveKit.APISecret),
-		permissionClient,
-	)
 	app.grpc = newGRPCServer(c.GRPC, app.streams, app.eventStreams, callActions)
 	app.http = app.newHTTPServer(c.HTTP)
 
 	return app, nil
 }
 
-func newGRPCServer(c grpcConfig, port *mediagrpc.Server, eventPort *eventsgrpc.Server, actionPort *actions.Server) *grpc.Server {
+func newGRPCServer(c grpcConfig, port *mediagrpc.Server, eventPort *eventsgrpc.Server, actionPort pb.ActionServiceServer) *grpc.Server {
 	rpc := grpc.NewServer(
 		grpc.MaxConcurrentStreams(c.MaxConcurrentStreams),
 		grpc.MaxRecvMsgSize(c.MaxMessageBytes),
@@ -209,4 +246,13 @@ func (c *config) publisherConfig() natsadapter.Config {
 		Timeout:         c.NATS.Timeout,
 		ReconnectWait:   c.NATS.ReconnectWait,
 	}
+}
+
+func (j jitsiConfig) valid() bool {
+	actionURL, urlErr := url.Parse(j.ActionURL)
+
+	return j.Host != "" && len(j.Secret) >= 32 && urlErr == nil && actionURL.Host != "" &&
+		(actionURL.Scheme == "http" || actionURL.Scheme == "https") &&
+		actionURL.RawQuery == "" && actionURL.Fragment == "" && strings.HasSuffix(j.ActionURL, "/actions") &&
+		j.ConnectTimeout > 0 && j.MaxTracks > 0 && j.MaxPacketBytes >= 12
 }
